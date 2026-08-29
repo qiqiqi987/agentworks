@@ -158,6 +158,7 @@ export class Orchestrator {
       const w = path.resolve(workspaceIn);
       const depth = w.split(/[\\/]/).filter(Boolean).length;
       const isDir = (() => { try { return fs.statSync(w).isDirectory(); } catch { return false; } })();
+      if (w === ROOT) throw httpError(400, 'workspace_is_self'); // 自保护：不许把安装目录自己当工作区
       if (!isDir || depth <= 2) throw httpError(400, 'bad_workspace');
       const hasGit = fs.existsSync(path.join(w, '.git'));
       let clean = false;
