@@ -15,6 +15,12 @@
     <span id="connDot" class="conn-dot off" aria-hidden="true"></span>
     <span id="connText" class="conn-text mono">连接中…</span>
     <span class="spacer"></span>
+    <div class="hud-btns">
+      <button id="themeBtn" class="hud-btn" type="button" title="日间/夜间主题切换">🌙</button>
+      <button id="soundBtn" class="hud-btn" type="button" title="音效开关">🔊</button>
+      <button id="replayBtn" class="hud-btn" type="button" title="回放历史运行">⏮</button>
+      <button id="menuBtn" class="hud-btn" type="button" title="打开面板">☰</button>
+    </div>
     <span class="local-only mono" title="服务仅绑定 127.0.0.1，局域网无法访问">仅本机可访问</span>
   </div>
 
@@ -73,17 +79,44 @@
       <div class="prop" style="left:38%;top:28%">
         <svg width="30" height="42" viewBox="0 0 10 14" shape-rendering="crispEdges"><rect x="4" y="5" width="2" height="9" fill="#8a5a3a"/><rect x="0" y="0" width="10" height="6" fill="#d9b380"/><rect x="0" y="0" width="10" height="1" fill="#e8c9a0"/><rect x="1" y="2" width="3" height="2" fill="#8a5a3a"/><rect x="6" y="2" width="3" height="2" fill="#8a5a3a"/></svg>
       </div>
+      <!-- 白板（需求室） -->
+      <div class="prop" style="left:16.5%;top:31%">
+        <svg width="34" height="40" viewBox="0 0 10 12" shape-rendering="crispEdges"><rect x="0" y="0" width="10" height="7" fill="#fdf8ec"/><rect x="0" y="0" width="10" height="1" fill="#4a90d9"/><rect x="1" y="2" width="5" height="1" fill="#7cbcf8"/><rect x="1" y="4" width="3" height="1" fill="#7cbcf8"/><rect x="4" y="7" width="1" height="5" fill="#8a5a3a"/><rect x="5" y="7" width="1" height="5" fill="#6d462c"/></svg>
+      </div>
+      <!-- 大屏（评审室） -->
+      <div class="prop" style="left:27%;top:95.5%">
+        <svg width="40" height="44" viewBox="0 0 10 11" shape-rendering="crispEdges"><rect x="0" y="0" width="10" height="6" fill="#3d2f22"/><rect x="1" y="1" width="8" height="4" fill="#101a10"/><rect x="2" y="4" width="2" height="1" fill="#38b764"/><rect x="4" y="3" width="1" height="2" fill="#38b764"/><rect x="5" y="2" width="2" height="1" fill="#74bd49"/><rect x="7" y="3" width="1" height="2" fill="#74bd49"/><rect x="4" y="6" width="2" height="3" fill="#8a5a3a"/><rect x="2" y="9" width="6" height="1" fill="#6d462c"/></svg>
+      </div>
     </div>
 
     <div id="slots"></div>
     <div id="agentsLayer"></div>
     <div id="fxLayer"></div>
 
+    <div id="replayCard" class="hidden">
+      <div class="rp-head">
+        <select id="replaySel" aria-label="选择要回放的运行"></select>
+        <button id="replayClose" class="btn btn-mini" type="button">✕</button>
+      </div>
+      <input id="replayBar" type="range" min="0" max="0" value="0" aria-label="回放进度">
+      <div class="rp-row">
+        <button id="replayPlay" class="btn btn-mini" type="button">▶ 播放</button>
+        <button id="replaySpeed" class="btn btn-mini" type="button">1×</button>
+        <span class="mdim">小动物们将重演这场运行</span>
+      </div>
+      <div id="replayEvent" class="rp-event">（选择一场运行后播放，或拖动进度条）</div>
+    </div>
+    <div id="replayTicker" class="hidden">
+      <span class="rt-seq mono" id="replayTickerSeq"></span>
+      <span id="replayTickerText"></span>
+    </div>
+
     <div id="stageHint" class="stage-hint hidden"></div>
   </section>
 
-  <!-- 右 34%：面板 -->
+  <!-- 右 34%：面板（窄屏为抽屉） -->
   <aside id="panel">
+    <button id="panelClose" class="btn btn-mini" type="button" aria-label="关闭面板">✕ 关闭</button>
     <nav id="tabs" aria-label="面板页签">
       <button class="tab active" data-tab="pipeline" type="button">流水线</button>
       <button class="tab" data-tab="kanban" type="button">看板</button>

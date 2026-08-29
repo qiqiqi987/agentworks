@@ -1,7 +1,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { loadConfig, parseArgs, ROOT, VERSION } from './src/config.mjs';
+import { loadConfig, parseArgs, ROOT, VERSION, RUNS_DIR } from './src/config.mjs';
 import { buildProfiles } from './src/profiles.mjs';
 import { detectAll } from './src/detector.mjs';
 import { Store } from './src/store.mjs';
@@ -87,6 +87,33 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/health' && req.method === 'GET') return json(res, 200, { ok: true, version: VERSION, uptime: process.uptime() });
     if (p === '/api/state' && req.method === 'GET') {
       return json(res, 200, { ...store.snapshot(), config: { port: config.port, maxParallel: config.maxParallel, mockEnabled: config.mockEnabled, gates: config.gates } });
+    }
+    if (p === '/api/runs' && req.method === 'GET') {
+      // 历史运行列表（回放器用）
+      let runs = [];
+      try {
+        runs = fs.readdirSync(RUNS_DIR)
+          .filter((d) => /^run_[\w-]+$/.test(d))
+          .map((id) => {
+            let mtime = null; let bytes = 0;
+            try { const st = fs.statSync(path.join(RUNS_DIR, id, 'events.jsonl')); mtime = st.mtimeMs; bytes = st.size; } catch { /* 无事件文件 */ }
+            return { id, mtime, bytes };
+          })
+          .sort((a, b) => (b.mtime || 0) - (a.mtime || 0));
+      } catch { /* runs 目录不存在 */ }
+      return json(res, 200, { runs });
+    }
+    const evMatch = p.match(/^\/api\/runs\/(run_[\w-]+)\/events$/);
+    if (evMatch && req.method === 'GET') {
+      const file = path.join(RUNS_DIR, evMatch[1], 'events.jsonl');
+      if (!path.resolve(file).startsWith(path.resolve(RUNS_DIR) + path.sep)) return json(res, 403, { error: 'forbidden' });
+      let events = [];
+      try {
+        events = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean)
+          .map((l) => { try { return JSON.parse(l); } catch { return null; } })
+          .filter(Boolean);
+      } catch { /* 文件缺失返回空 */ }
+      return json(res, 200, { events });
     }
     if (p === '/api/runs' && req.method === 'POST') {
       const body = await readJson(req);

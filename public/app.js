@@ -129,6 +129,11 @@ const S = {
   selectedAgents: new Set(),// chips 多选（空 = 全部）
 };
 const agentEls = new Map(); // agentId -> 舞台 DOM（持久化以支持 1.2s 过渡）
+const prevPos = new Map();  // agentId -> 上一帧位置（走路动画判定）
+const walkTimers = new Map(); // agentId -> 移动停止计时器
+
+/* ---------- 回放器状态 ---------- */
+const R = { active: false, events: [], idx: 0, playing: false, speed: 1, timer: null, stage: 'idle', lines: {} };
 
 /* ============================================================
    SSE 客户端
@@ -245,9 +250,18 @@ function applyTaskPatch(id, patch) {
 }
 
 function applyRunPatch(patch) {
+  if (R.active) closeReplay(); // 真实运行开始/推进时立即退出回放
+  const prevStage = S.run?.stage;
+  const prevAwaiting = S.run?.awaiting;
   S.run = S.run ? { ...S.run, ...patch } : { ...patch };
   const st = S.run.stage;
   if (STAGE_STEP[st]) S.lastStageStep = STAGE_STEP[st]; // failed/aborted 不推进
+  // 8-bit 音效：阶段切换 / 闸门 / 完成（回放时静音，避免吵）
+  if (!R.active) {
+    if (st === 'done' && prevStage !== 'done') sfx('done');
+    else if (st && st !== prevStage) sfx('stage');
+    if (S.run.awaiting && !prevAwaiting) sfx('gate');
+  }
 }
 
 /* ============================================================
@@ -346,6 +360,7 @@ async function startRun() {
     let data = null;
     try { data = await res.json(); } catch { /* 无 body */ }
     if (res.ok) {
+      if (R.active) closeReplay();
       // 乐观置为进行中，等待 SSE 校正（决策 3）
       S.run = { id: (data && data.runId) || 'pending-' + Date.now(), goal, stage: 'idle', stats: {} };
       S.lastStageStep = 1;
@@ -437,15 +452,15 @@ function workslotPos(i) {
   return { x: 36 + col * 17 + (row > 3 ? (row - 3) * 2 : 0), y: 38 + Math.min(row, 3) * 11 };
 }
 function frontPos(i, n) {
-  const x = Math.min(26, Math.max(4, 10 + (i - (n - 1) / 2) * 4));
-  return { x, y: 17 + (i % 2) * 5 };
+  const x = Math.min(28, Math.max(4, 11 + (i - (n - 1) / 2) * 7));
+  return { x, y: 16 + (i % 2) * 7 };
 }
 
 /* 位置映射（spec §10）：idle→工位；spec/spec_review→lead 进需求室；
    build→builder 工位；task/integration_review→reviewer 进评审室；
    ship→lead 进出货区；done→全员前台（决策 6：failed/aborted 同 idle） */
 function computePosition(a, idx, n) {
-  const stage = S.run ? S.run.stage : 'idle';
+  const stage = (R.active && R.stage) || (S.run ? S.run.stage : 'idle'); // 回放时以回放阶段为准
   if (stage === 'done') return frontPos(idx, n);
   if (stage === 'ship' && a.role === 'lead') return { x: 85, y: 20 };
   if ((stage === 'spec' || stage === 'spec_review') && a.role === 'lead') return { x: 28, y: 20 };
@@ -470,9 +485,9 @@ function animalSVG(sp, c) {
   const W = '#fffdf5';      // 白
   const PK = '#e58ba8';     // 粉（耳/鼻）
   const BK = '#e8a13c';     // 橙（喙/脚）
-  const px = (x, y, w, h, f) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${f}"/>`;
+  const px = (x, y, w, h, f, cls = '') => `<rect x="${x}" y="${y}" width="${w}" height="${h}"${cls ? ` class="${cls}"` : ''} fill="${f}"/>`;
   let s = '<svg viewBox="0 0 16 14" width="48" height="42" shape-rendering="crispEdges" aria-hidden="true">';
-  const feet = () => { s += px(5, 13, 2, 1, K) + px(9, 13, 2, 1, K); };
+  const feet = () => { s += px(5, 13, 2, 1, K, 'leg leg-a') + px(9, 13, 2, 1, K, 'leg leg-b'); };
 
   if (sp === 'cat') {
     s += px(13, 7, 1, 4, c) + px(14, 6, 1, 2, c)                       // 尾
@@ -507,7 +522,7 @@ function animalSVG(sp, c) {
       + px(3, 5, 10, 7, D) + px(4, 6, 8, 5, c)                          // 身
       + px(6, 8, 4, 1, D)                                               // 嘴
       + px(6, 10, 4, 1, '#e8f0c8')                                      // 肚
-      + px(3, 12, 3, 1, K) + px(10, 12, 3, 1, K);                       // 脚
+      + px(3, 12, 3, 1, K, 'leg leg-a') + px(10, 12, 3, 1, K, 'leg leg-b')  // 脚
     return s + '</svg>';                                                // 蛙脚自绘，不走公共 feet
   } else if (sp === 'penguin') {
     s += px(4, 1, 8, 12, D)                                             // 身
@@ -515,7 +530,7 @@ function animalSVG(sp, c) {
       + px(7, 3, 2, 2, BK)                                              // 喙
       + px(6, 5, 4, 6, W)                                               // 肚
       + px(3, 6, 1, 5, D) + px(12, 6, 1, 5, D)                          // 翅
-      + px(5, 13, 2, 1, BK) + px(9, 13, 2, 1, BK);                      // 脚
+      + px(5, 13, 2, 1, BK, 'leg leg-a') + px(9, 13, 2, 1, BK, 'leg leg-b'); // 脚
     return s + '</svg>';
   } else { // rabbit
     s += px(5, 0, 2, 4, c) + px(9, 0, 2, 4, c)                          // 长耳
@@ -563,6 +578,14 @@ function renderStage() {
       agentEls.set(a.id, el);
     }
     const pos = computePosition(a, i, n);
+    // 走路动画：位置发生变化则切换换腿步态，停下后恢复
+    const prev = prevPos.get(a.id);
+    if (prev && (prev.x !== pos.x || prev.y !== pos.y)) {
+      el.classList.add('walking');
+      clearTimeout(walkTimers.get(a.id));
+      walkTimers.set(a.id, setTimeout(() => el.classList.remove('walking'), 1500));
+    }
+    prevPos.set(a.id, pos);
     S.posCache.set(a.id, pos);
     el.style.left = pos.x + '%';
     el.style.top = pos.y + '%';
@@ -585,6 +608,7 @@ function renderStage() {
 
 function updateStageHint() {
   const hint = $('stageHint');
+  if (R.active) { hint.classList.add('hidden'); return; } // 回放中不显示引导
   const agents = [...S.agents.values()];
   const anyEnabled = agents.some((a) => a.status !== 'disabled');
   let text = '';
@@ -623,10 +647,14 @@ setInterval(() => {
     const hw = el.querySelector('.headwear');
     const h = computeHeadwear(a, now);
     if (hw.textContent !== h) hw.textContent = h;
+    // 打字前倾：忙碌且有新输出
+    const t0 = toTs(a.lastOutputAt);
+    el.classList.toggle('typing', a.status === 'busy' && Number.isFinite(t0) && (now - t0) < TYPING_TTL);
     const bubble = el.querySelector('.bubble');
-    const line = a.lastLine ? truncate(String(a.lastLine), 60) : '';
+    // 回放时气泡显示回放事件的台词
+    const line = (R.active && R.lines[a.name]) || (a.lastLine ? truncate(String(a.lastLine), 60) : '');
     const t = toTs(a.lastOutputAt);
-    const show = !!line && Number.isFinite(t) && (now - t) < BUBBLE_TTL;
+    const show = !!line && (!R.active || R.lines[a.name]) && (!Number.isFinite(t) || R.lines[a.name] || (now - t) < BUBBLE_TTL);
     if (bubble.textContent !== line) bubble.textContent = line;
     bubble.classList.toggle('hidden', !show);
   }
@@ -657,13 +685,139 @@ function maybeEnvelope(before, after) {
 function spawnEnvelope(from, to) {
   const el = document.createElement('div');
   el.className = 'envelope';
-  el.innerHTML = '<span class="env">✉️</span>';
+  el.innerHTML = '<span class="lift"><span class="env">✉️</span></span>';
   el.style.setProperty('--fx', from.x + '%');
   el.style.setProperty('--fy', from.y + '%');
   el.style.setProperty('--tx', to.x + '%');
   el.style.setProperty('--ty', to.y + '%');
   $('fxLayer').appendChild(el);
   setTimeout(() => el.remove(), 2300); // 2s 飞行 + 余量
+}
+
+/* ---------- 8-bit 音效（WebAudio 现场合成，无音频资源） ---------- */
+let actx = null;
+let soundOn = localStorage.getItem('aw-sound') !== '0';
+function ensureAudio() {
+  if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch { actx = null; } }
+  if (actx && actx.state === 'suspended') actx.resume();
+}
+document.addEventListener('click', ensureAudio);
+function beep(freq, dur = 0.08, delay = 0, vol = 0.05) {
+  if (!soundOn || !actx || actx.state !== 'running') return;
+  try {
+    const o = actx.createOscillator();
+    const g = actx.createGain();
+    o.type = 'square'; o.frequency.value = freq;
+    o.connect(g).connect(actx.destination);
+    const t0 = actx.currentTime + delay;
+    g.gain.setValueAtTime(vol, t0);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.start(t0); o.stop(t0 + dur + 0.02);
+  } catch { /* ignore */ }
+}
+function sfx(kind) {
+  if (kind === 'stage') beep(660, 0.06);
+  else if (kind === 'gate') { beep(440, 0.09); beep(440, 0.09, 0.15); }
+  else if (kind === 'done') [523, 659, 784, 1046].forEach((f, i) => beep(f, 0.1, i * 0.12, 0.06));
+}
+
+/* ---------- 日/夜主题 ---------- */
+function applyTheme(th) {
+  document.documentElement.dataset.theme = th;
+  const b = document.getElementById('themeBtn');
+  if (b) b.textContent = th === 'night' ? '☀️' : '🌙';
+  try { localStorage.setItem('aw-theme', th); } catch { /* ignore */ }
+}
+function toggleTheme() {
+  applyTheme(document.documentElement.dataset.theme === 'night' ? 'day' : 'night');
+  paint();
+}
+function updateSoundBtn() {
+  const b = document.getElementById('soundBtn');
+  if (b) b.textContent = soundOn ? '🔊' : '🔇';
+  if (b) b.classList.toggle('on', soundOn);
+}
+function toggleSound() {
+  soundOn = !soundOn;
+  try { localStorage.setItem('aw-sound', soundOn ? '1' : '0'); } catch { /* ignore */ }
+  updateSoundBtn();
+}
+
+/* ---------- 回放器：让小动物重演一场历史运行 ---------- */
+async function openReplay() {
+  const r = await fetch('/api/runs').then((x) => x.json()).catch(() => null);
+  const runs = r?.runs || [];
+  if (!runs.length) { showMsg('还没有可回放的运行：先跑一场再来'); return; }
+  document.body.classList.remove('panel-open');
+  $('replaySel').innerHTML = runs.map((x) =>
+    `<option value="${esc(x.id)}">${esc(x.id)} · ${new Date(x.mtime || Date.now()).toLocaleString()}</option>`).join('');
+  $('replayCard').classList.remove('hidden');
+  await loadReplayRun(runs[0].id);
+}
+async function loadReplayRun(id) {
+  replayPause();
+  const d = await fetch(`/api/runs/${encodeURIComponent(id)}/events`).then((x) => x.json()).catch(() => null);
+  R.events = d?.events || [];
+  R.idx = 0; R.stage = 'idle'; R.lines = {}; R.active = true;
+  $('replayBar').max = Math.max(0, R.events.length - 1);
+  $('replayBar').value = 0;
+  replayApplyUpTo(0);
+}
+function replayEvent(e) {
+  if (!e) return;
+  if (e.type === 'stage') R.stage = e.verb || R.stage;
+  else if (e.type === 'log' && e.actor) R.lines[e.actor] = e.summary || '';
+}
+function replayApplyUpTo(n) {
+  R.stage = 'idle'; R.lines = {};
+  for (let i = 0; i <= n && i < R.events.length; i++) replayEvent(R.events[i]);
+  R.idx = n;
+  paintReplay();
+  scheduleRender();
+}
+function paintReplay() {
+  const e = R.events[R.idx];
+  $('replayBar').value = R.idx;
+  $('replayEvent').textContent = e ? `#${R.idx + 1} ${fmtTime(e.ts)} ${e.actor || '系统'}: ${e.summary || ''}` : '（播放或拖动进度条）';
+  $('replayTicker').classList.toggle('hidden', !R.active);
+  if (R.active) {
+    $('replayTickerSeq').textContent = `${R.idx + 1}/${R.events.length}`;
+    $('replayTickerText').textContent = e ? `${e.actor || '系统'}: ${e.summary || ''}` : '';
+  }
+}
+function replayTick() {
+  if (R.idx >= R.events.length - 1) { replayPause(); showMsg('回放结束'); return; }
+  R.idx += 1;
+  replayEvent(R.events[R.idx]);
+  paintReplay();
+  scheduleRender();
+}
+function replayPlayPause() {
+  if (!R.active) return;
+  if (R.playing) replayPause();
+  else {
+    R.playing = true;
+    $('replayPlay').textContent = '⏸ 暂停';
+    R.timer = setInterval(replayTick, 650 / R.speed);
+  }
+}
+function replayPause() {
+  R.playing = false;
+  const b = $('replayPlay');
+  if (b) b.textContent = '▶ 播放';
+  if (R.timer) { clearInterval(R.timer); R.timer = null; }
+}
+function replaySpeedToggle() {
+  R.speed = R.speed === 1 ? 2 : R.speed === 2 ? 4 : 1;
+  $('replaySpeed').textContent = R.speed + '×';
+  if (R.playing) { if (R.timer) clearInterval(R.timer); R.timer = setInterval(replayTick, 650 / R.speed); }
+}
+function closeReplay() {
+  replayPause();
+  R.active = false;
+  $('replayCard').classList.add('hidden');
+  $('replayTicker').classList.add('hidden');
+  scheduleRender();
 }
 
 /* ============================================================
@@ -920,6 +1074,23 @@ function bindUI() {
   $('gateApprove').addEventListener('click', () => gateAction('approve'));
   $('gateRevise').addEventListener('click', () => gateAction('revise'));
   $('gateAbort').addEventListener('click', () => gateAction('abort'));
+  $('themeBtn').addEventListener('click', toggleTheme);
+  $('soundBtn').addEventListener('click', toggleSound);
+  $('replayBtn').addEventListener('click', openReplay);
+  $('replayClose').addEventListener('click', closeReplay);
+  $('replayPlay').addEventListener('click', replayPlayPause);
+  $('replaySpeed').addEventListener('click', replaySpeedToggle);
+  $('replaySel').addEventListener('change', (e) => loadReplayRun(e.target.value));
+  $('replayBar').addEventListener('input', (e) => {
+    if (!R.active) return;
+    replayApplyUpTo(Number(e.target.value) || 0);
+  });
+  $('menuBtn').addEventListener('click', () => document.body.classList.toggle('panel-open'));
+  $('panelClose').addEventListener('click', () => document.body.classList.remove('panel-open'));
+  $('stage').addEventListener('click', (e) => {
+    if (e.target && e.target.closest && e.target.closest('#replayCard')) return;
+    if (window.innerWidth <= 920) document.body.classList.remove('panel-open');
+  });
   $('maxParallel').addEventListener('input', () => { $('parallelVal').textContent = $('maxParallel').value; });
   $('goalInput').addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') startRun();
@@ -957,6 +1128,8 @@ function bindUI() {
 
 function bootstrap() {
   bindUI();
+  applyTheme(localStorage.getItem('aw-theme') || 'day');
+  updateSoundBtn();
   renderAll();
   connectSSE();
   // 立即引导一次全量 state（SSE 首帧之外的兜底，决策 9）
