@@ -7,7 +7,7 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 export const CONFIG_FILE = path.join(ROOT, 'agentworks.config.json');
 export const RUNS_DIR = path.join(ROOT, 'runs');
 
-export const VERSION = '1.1.0';
+export const VERSION = '1.4.0';
 
 const DEFAULTS = {
   port: 4310,
