@@ -370,6 +370,10 @@ async function startRun() {
       const code = data && data.error;
       if (code === 'no_agent') {
         showMsg('未发现可用 agent：未检测到本地 CLI 且内置 Mock 已关闭', true);
+      } else if (code === 'workspace_is_self') {
+        showMsg('不能把 AgentWorks 安装目录本身作为工作区（会被团队改坏）', true);
+      } else if (code === 'bad_workspace') {
+        showMsg('工作区必须是已存在的干净独立 git 仓库目录', true);
       } else {
         showMsg('请求被拒绝（HTTP ' + res.status + '）：' + ((data && (data.error || data.message)) || '参数不合法'), true);
       }
