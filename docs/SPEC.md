@@ -175,3 +175,15 @@ claude/codex stream-json 结构化协议；humanQA 卡片；多 run 并存与断
 ## D. 冒烟新增断言
 
 gate 关闭跑通全流程 + `agentStats` 非空 + 存在 session 续接事件 + task 带 sessionId；再起一个开 spec 闸门的 run，轮询到 awaiting → POST approve → 到达 done。
+
+---
+
+# 增量 SPEC v1.3（TUI 终端客户端）
+
+- 新增 `tui.mjs`（零依赖，ANSI 转义实现，无 TUI 框架）：`node tui.mjs`
+  - 默认：探测 127.0.0.1:4310 是否已有 AgentWorks 服务（/api/health），有则复用，无则同目录 spawn `server.mjs` 并在退出时回收（`--keep` 可保留）
+  - `--port N` 指定端口；`--connect URL` 仅作为客户端附着到已运行实例；`--selftest` 无 TTY 渲染单帧后退出（供 CI/管道验证）
+  - 视图（1-4 或 Tab 切换）：仪表盘（流水线步骤+运行卡+统计+成员+动态尾部）/ 看板（按状态分组）/ 动态（↑↓滚动）/ 成员
+  - 快捷键：`n` 新建运行（行内编辑器，Ctrl+Enter 语义=回车提交，Esc 取消）；闸门等待时弹出遮罩：`a` 放行、`r` 打回（行内留言）、`s` 中止；任意时刻 `s` 中止当前运行、`q` 退出
+  - 数据：1.5s 轮询 `/api/state`（TUI 不用 SSE，简化）；闸门出现时响铃 `\x07`
+  - 终端协议：备用屏缓冲 + 光标隐藏，退出时完整恢复；宽中文按双宽计算对齐；非 TTY 且非 --selftest 时报错退出

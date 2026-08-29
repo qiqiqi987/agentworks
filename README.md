@@ -39,7 +39,9 @@ node server.mjs
 ```bash
 git clone https://github.com/qiqiqi987/agentworks.git
 cd agentworks
-node server.mjs            # 默认 127.0.0.1:4310
+node server.mjs            # 网页版：默认 127.0.0.1:4310
+# 或终端党（Mac/Linux/Windows Terminal）：
+node tui.mjs               # TUI 版：自动拉起/复用服务，进入终端控制台
 ```
 
 打开浏览器 → 输入目标（≥10 字）→ 点「开工」。跑完后产出落在：
@@ -52,6 +54,20 @@ runs/<runId>/
 ```
 
 端口被占？`node server.mjs --port 4311`。不想让 Mock 混入？`node server.mjs --mock-off`。
+
+## 🖥 终端 TUI（macOS / Linux / Windows Terminal）
+
+不想开浏览器？`node tui.mjs` 在终端里给你同一个控制台：流水线步骤条、看板、动态流、成员表、人工闸门弹窗、按 `n` 直接新建运行——同样零依赖（纯 ANSI 转义，无 TUI 框架），服务器可自动拉起或 `--connect` 附着到已运行实例。
+
+| 按键 | 作用 |
+|---|---|
+| `1-4` / `Tab` | 切换 仪表盘 / 看板 / 动态 / 成员 |
+| `n` | 新建运行（行内输入目标，Enter 提交） |
+| `a` / `r` / `s` | 闸门放行 / 打回（附留言）/ 中止运行 |
+| `↑` `↓` | 动态视图滚动 |
+| `q` | 退出（自动恢复终端；`--keep` 可保留拉起的服务） |
+
+参数：`--port N` 指定端口、`--connect URL` 附着远端实例、`--selftest` 渲染单帧（CI 用）。建议在 Terminal.app / iTerm2 / Windows Terminal 中使用。
 
 ## 🤖 支持的 CLI 与检测
 
@@ -144,6 +160,7 @@ node scripts/smoke.mjs
 
 ```
 server.mjs          入口（http + 静态 + SSE + API 路由）
+tui.mjs             终端客户端（零依赖 ANSI TUI，可拉起/附着服务）
 src/
   config.mjs        默认配置 + 用户覆盖深合并
   profiles.mjs      agent CLI profile 矩阵（内嵌默认 + 用户覆盖）
